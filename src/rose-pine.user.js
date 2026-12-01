@@ -10244,7 +10244,6 @@ function makeController(engine, media, fetchResource = fetch, getBackground = ()
   }
   let activeTheme = null;
   const apply = () => {
-    ++generation;
     if (media.matches) {
       clearPlaceholderStyle();
       if (activeTheme !== 'dark') { if (activeTheme !== null) engine.disable(); enable(1); activeTheme = 'dark'; }
@@ -10271,15 +10270,14 @@ function makeController(engine, media, fetchResource = fetch, getBackground = ()
     observeRoots();
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observeRoots, {once: true});
   }
-  media.addEventListener('change', apply);
+  media.addEventListener('change', () => { ++generation; apply(); });
   apply();
   // Re-sample after common asynchronous app initialization delays.
   // A system appearance change invalidates pending measurements via generation.
-  let retryGeneration = generation;
+  const retryGeneration = generation;
   [1000, 4000].forEach(delay => setTimeout(() => {
     if (generation === retryGeneration && !media.matches) {
       apply();
-      retryGeneration = generation;
     }
   }, delay));
 }
