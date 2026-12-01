@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Rosé Pine Main and Dawn
 // @namespace local.rosepine
-// @version 1.8.13
+// @version 1.8.14
 // @match *://*/*
 // @grant GM.xmlHttpRequest
 // @inject-into content
@@ -10159,7 +10159,17 @@ function makeController(engine, media, fetchResource = fetch, getBackground = ()
   };
   const body = document.body && getComputedStyle(document.body).backgroundColor;
   const root = document.documentElement && getComputedStyle(document.documentElement).backgroundColor;
-  const top = parse(body), bottom = parse(root);
+  let top = parse(body);
+  const bottom = parse(root);
+  if (top && top[3] === 0 && typeof document.elementFromPoint === 'function') {
+    const app = document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('#app, #root, #__next, [data-reactroot]');
+    if (app && app !== document.body && app !== document.documentElement) {
+      const bounds = app.getBoundingClientRect();
+      if (bounds.left <= 1 && bounds.top <= 1 && bounds.right >= innerWidth - 1 && bounds.bottom >= innerHeight - 1) {
+        top = parse(getComputedStyle(app).backgroundColor) || top;
+      }
+    }
+  }
   if (top && bottom) {
     const base = bottom.slice(0, 3).map(v => v * bottom[3] + 255 * (1 - bottom[3]));
     const rgb = base.map((v, i) => Math.round(top[i] * top[3] + v * (1 - top[3])));
@@ -10173,17 +10183,21 @@ function makeController(engine, media, fetchResource = fetch, getBackground = ()
   let placeholderStyle;
   const clearPlaceholderStyle = () => { if (placeholderStyle) { placeholderStyle.remove(); placeholderStyle = null; } };
   const showPlaceholderStyle = () => {
-    if (placeholderStyle) return;
+    if (placeholderStyle?.isConnected) return;
+    if (placeholderStyle) { (document.head || document.documentElement).appendChild(placeholderStyle); return; }
     placeholderStyle = document.createElement('style');
     placeholderStyle.className = 'darkreader rose-pine-placeholder';
     placeholderStyle.textContent = 'input::placeholder, textarea::placeholder { color: #797593 !important; opacity: 1 !important; }';
     (document.head || document.documentElement).appendChild(placeholderStyle);
   };
-  const enable = (mode, rosePineInvertLight = false) => { engine.enable({
+  const enable = (mode, rosePineInvertLight = false) => {
+    const fixes = getFixes();
+    const dawnFixes = fixes && {ignoreInlineStyle: fixes.ignoreInlineStyle, ignoreImageAnalysis: fixes.ignoreImageAnalysis, ignoreCSSUrl: fixes.ignoreCSSUrl};
+    engine.enable({
     mode, rosePineInvertLight, brightness: 100, contrast: 100,
     darkSchemeBackgroundColor: '#191724', darkSchemeTextColor: '#e0def4',
     lightSchemeBackgroundColor: '#faf4ed', lightSchemeTextColor: '#575279'
-  }, mode === 1 ? getFixes() : null); afterEnable(mode); };
+  }, mode === 1 ? fixes : dawnFixes); afterEnable(mode); };
   // Sample the site's original colors without removing the active theme. CSS
   // sheets are restored before this task returns, so no intermediate paint can
   // expose the unthemed page. Preserve sheets that were already disabled.
@@ -10241,6 +10255,22 @@ function makeController(engine, media, fetchResource = fetch, getBackground = ()
     if (activeTheme !== nextTheme) { if (activeTheme !== null) engine.disable(); enable(0, invert); activeTheme = nextTheme; }
     showPlaceholderStyle();
   };
+  if (typeof MutationObserver !== 'undefined') {
+    let pending = false;
+    const observer = new MutationObserver(() => {
+      if (media.matches || pending) return;
+      pending = true;
+      schedule(() => { pending = false; if (!media.matches) apply(); });
+    });
+    const observeRoots = () => {
+      const options = {attributes: true, attributeFilter: ['class', 'data-theme', 'data-color-mode', 'data-bs-theme', 'color-scheme']};
+      for (const root of [document.documentElement, document.body, document.querySelector('#app, #root, #__next, [data-reactroot]')]) {
+        if (root) observer.observe(root, options);
+      }
+    };
+    observeRoots();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observeRoots, {once: true});
+  }
   media.addEventListener('change', apply);
   apply();
   // Re-sample after common asynchronous app initialization delays.
