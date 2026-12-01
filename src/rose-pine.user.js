@@ -10203,11 +10203,16 @@ function makeController(engine, media, fetchResource = fetch, getBackground = ()
   // expose the unthemed page. Preserve sheets that were already disabled.
   function sampleOriginalBackground() {
     const suspended = [];
+    const suspend = sheet => {
+      if (sheet && !sheet.disabled) { sheet.disabled = true; suspended.push(sheet); }
+    };
     try {
+      for (const sheet of document.adoptedStyleSheets || []) {
+        if (sheet.cssRules[0]?.selectorText === '#__darkreader__adoptedOverride') suspend(sheet);
+      }
       if (typeof document.querySelectorAll === 'function') {
         for (const node of document.querySelectorAll('style.darkreader, link.darkreader')) {
-          const sheet = node.sheet;
-          if (sheet && !sheet.disabled) { sheet.disabled = true; suspended.push(sheet); }
+          suspend(node.sheet);
         }
       }
       return getBackground();
@@ -10270,7 +10275,10 @@ function makeController(engine, media, fetchResource = fetch, getBackground = ()
     observeRoots();
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observeRoots, {once: true});
   }
-  media.addEventListener('change', () => { ++generation; apply(); });
+  media.addEventListener('change', () => {
+    const changeGeneration = ++generation;
+    schedule(() => { if (generation === changeGeneration) apply(); });
+  });
   apply();
   // Re-sample after common asynchronous app initialization delays.
   // A system appearance change invalidates pending measurements via generation.
